@@ -1,0 +1,34 @@
+name: LiveTour3D Blender Worker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: livetour3d-linux-worker
+  cancel-in-progress: false
+
+jobs:
+  process-queue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout official worker code
+        uses: actions/checkout@v4
+
+      - name: Install official Ubuntu Blender package
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends blender
+          blender --version
+
+      - name: Drain queued LiveTour3D jobs
+        env:
+          CONVEX_SITE_URL: ${{ secrets.CONVEX_SITE_URL }}
+          WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
+          WORKER_ID: github-actions-worker-${{ github.run_id }}
+          WORKER_QUEUE: linux
+        run: |
+          python3 worker_core.py --drain-once
