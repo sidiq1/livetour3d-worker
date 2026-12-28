@@ -112,7 +112,10 @@ def process_job(job: dict, upload_url: str) -> dict:
                 "--max-dim",
                 str(max_dim),
             ]
-            subprocess.run(cmd, check=True, timeout=420)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=420)
+            if res.returncode != 0:
+                err_tail = (res.stderr or res.stdout or "").strip()[-200:]
+                raise RuntimeError(f"SKP converter error: {err_tail}")
         else:
             # Strictly parameterized argv list (no OS shell execution -> zero command injection risk)
             cmd = [
@@ -138,12 +141,15 @@ def process_job(job: dict, upload_url: str) -> dict:
             if input_file_arg:
                 cmd.extend(["--input-file", input_file_arg])
 
-            subprocess.run(cmd, check=True, timeout=300)
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            if res.returncode != 0:
+                err_tail = (res.stderr or res.stdout or "").strip()[-200:]
+                raise RuntimeError(f"Blender worker error: {err_tail}")
 
             # Optional post-Blender texture optimization for uploaded 3D conversions
             if job_type == "convert_upload_to_glb" and out_glb.exists() and texture_mode == "downscale":
                 opt_glb = tmp / "output_opt.glb"
-                subprocess.run(
+                opt_res = subprocess.run(
                     [
                         sys.executable,
                         str(skp_script),
@@ -156,10 +162,11 @@ def process_job(job: dict, upload_url: str) -> dict:
                         "--max-dim",
                         str(max_dim),
                     ],
-                    check=True,
+                    capture_output=True,
+                    text=True,
                     timeout=180,
                 )
-                if opt_glb.exists():
+                if opt_res.returncode == 0 and opt_glb.exists():
                     out_glb = opt_glb
 
         output_ids = {}

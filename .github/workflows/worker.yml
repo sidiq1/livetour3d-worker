@@ -22,9 +22,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends blender python3-numpy python3-pil python3-pip
-          python3 -m pip install --break-system-packages -q openskp==1.11.0
+          python3 -m pip install --break-system-packages -q openskp==1.11.0 trimesh
           blender --version
-          python3 -c "import openskp, PIL; print('OpenSKP + Pillow ready')"
+          python3 -c "import openskp, PIL, trimesh; print('OpenSKP + Pillow + Trimesh ready')"
 
       - name: Drain queued LiveTour3D jobs
         env:

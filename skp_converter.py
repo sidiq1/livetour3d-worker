@@ -147,6 +147,7 @@ def convert_skp_to_glb(
     import openskp.export.instanced_glb as iglb
 
     skp = openskp.SkpFile.open(str(input_skp))
+    skp.parse()
     raw_glb = output_glb.with_name(f"{output_glb.stem}_raw.glb")
     try:
         iglb.export(
