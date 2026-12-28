@@ -1,4 +1,4 @@
-name: LiveTour3D Blender Worker
+name: LiveTour3D Blender & SKP Worker
 
 on:
   workflow_dispatch:
@@ -13,16 +13,18 @@ concurrency:
 jobs:
   process-queue:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout official worker code
         uses: actions/checkout@v4
 
-      - name: Install official Ubuntu Blender package
+      - name: Install official Ubuntu Blender, Pillow, and MIT OpenSKP
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends blender python3-numpy
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends blender python3-numpy python3-pil python3-pip
+          python3 -m pip install --break-system-packages -q openskp==1.11.0
           blender --version
+          python3 -c "import openskp, PIL; print('OpenSKP + Pillow ready')"
 
       - name: Drain queued LiveTour3D jobs
         env:

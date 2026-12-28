@@ -1,12 +1,13 @@
 """
 LiveTour3D Worker Core (GitHub Actions Autoplay, Modal.com, & Google Colab).
-Polls Convex Job Queue over HTTPS using WORKER_SECRET, runs sandboxed Blender tools
+Polls Convex Job Queue over HTTPS using WORKER_SECRET, runs sandboxed OpenSKP/Blender tools
 using parameterized argv arrays (zero shell interpolation), and uploads outputs back to Convex Storage.
 """
 import argparse
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
@@ -37,19 +38,18 @@ def download_input_blob(input_url: str, target_path: Path) -> None:
     if not input_url.startswith("https://"):
         raise ValueError("Input download URL must use HTTPS.")
     req = urllib.request.Request(input_url, method="GET")
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        max_bytes = 100 * 1024 * 1024
-        chunks = []
+    with urllib.request.urlopen(req, timeout=180) as resp:
+        max_bytes = 200 * 1024 * 1024
         total = 0
-        while True:
-            chunk = resp.read(1024 * 1024)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValueError("Input file exceeds 100 MB worker safety cap.")
-            chunks.append(chunk)
-        target_path.write_bytes(b"".join(chunks))
+        with open(target_path, "wb") as out_f:
+            while True:
+                chunk = resp.read(2 * 1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError("Input file exceeds 200 MB worker safety cap.")
+                out_f.write(chunk)
 
 
 def upload_output_blob(upload_url: str, file_path: Path) -> str:
@@ -60,23 +60,34 @@ def upload_output_blob(upload_url: str, file_path: Path) -> str:
         headers={"Content-Type": "application/octet-stream"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    with urllib.request.urlopen(req, timeout=180) as resp:
         return json.loads(resp.read().decode("utf-8"))["storageId"]
 
 
 def process_job(job: dict, upload_url: str) -> dict:
     job_type = job["jobType"]
+    payload_raw = job.get("payloadJson", "{}")
+    try:
+        payload_obj = json.loads(payload_raw or "{}")
+    except Exception:
+        payload_obj = {}
+
+    texture_mode = "original" if payload_obj.get("textureMode") == "original" else "downscale"
+    max_dim = int(payload_obj.get("maxTextureDim", 1024) or 1024)
+    max_dim = max(512, min(2048, max_dim))
+
     with tempfile.TemporaryDirectory(prefix="lt3d_job_") as tmpdir:
         tmp = Path(tmpdir)
         payload_file = tmp / "payload.json"
-        payload_file.write_text(job.get("payloadJson", "{}"), encoding="utf-8")
+        payload_file.write_text(payload_raw, encoding="utf-8")
 
         input_file_arg = ""
+        safe_ext = ""
         input_url = job.get("inputUrl")
         if input_url and isinstance(input_url, str):
             raw_name = str(job.get("inputFilename") or "input.bin")
             safe_ext = Path(raw_name).suffix.lower()
-            if safe_ext not in {".blend", ".glb", ".gltf", ".obj", ".fbx", ".stl", ".dxf", ".pdf"}:
+            if safe_ext not in {".skp", ".blend", ".glb", ".gltf", ".obj", ".fbx", ".stl", ".dxf", ".pdf"}:
                 safe_ext = ".bin"
             in_path = tmp / f"input{safe_ext}"
             download_input_blob(input_url, in_path)
@@ -84,37 +95,80 @@ def process_job(job: dict, upload_url: str) -> dict:
 
         out_blend = tmp / "output.blend"
         out_glb = tmp / "output.glb"
-        script_path = Path(__file__).parent / "blender_builder.py"
+        skp_script = Path(__file__).parent / "skp_converter.py"
+        blender_script = Path(__file__).parent / "blender_builder.py"
 
-        # Strictly parameterized argv list (no OS shell execution -> zero command injection risk)
-        cmd = [
-            BLENDER_BIN,
-            "--background",
-            "--factory-startup",
-            "--python-exit-code",
-            "1",
-            "--python",
-            str(script_path),
-            "--",
-            "--mode",
-            job_type,
-            "--payload",
-            str(payload_file),
-            "--out-blend",
-            str(out_blend),
-            "--out-glb",
-            str(out_glb),
-        ]
-        if input_file_arg:
-            cmd.extend(["--input-file", input_file_arg])
+        if job_type == "convert_upload_to_glb" and safe_ext == ".skp" and input_file_arg:
+            # Native clean-room SketchUp (.skp) conversion using OpenSKP + Pillow texture optimization
+            cmd = [
+                sys.executable,
+                str(skp_script),
+                "--input",
+                input_file_arg,
+                "--output",
+                str(out_glb),
+                "--texture-mode",
+                texture_mode,
+                "--max-dim",
+                str(max_dim),
+            ]
+            subprocess.run(cmd, check=True, timeout=420)
+        else:
+            # Strictly parameterized argv list (no OS shell execution -> zero command injection risk)
+            cmd = [
+                BLENDER_BIN,
+                "--background",
+                "--factory-startup",
+                "--python-exit-code",
+                "1",
+                "--python",
+                str(blender_script),
+                "--",
+                "--mode",
+                job_type,
+                "--payload",
+                str(payload_file),
+                "--out-blend",
+                str(out_blend),
+                "--out-glb",
+                str(out_glb),
+                "--texture-mode",
+                texture_mode,
+            ]
+            if input_file_arg:
+                cmd.extend(["--input-file", input_file_arg])
 
-        subprocess.run(cmd, check=True, timeout=150)
+            subprocess.run(cmd, check=True, timeout=300)
+
+            # Optional post-Blender texture optimization for uploaded 3D conversions
+            if job_type == "convert_upload_to_glb" and out_glb.exists() and texture_mode == "downscale":
+                opt_glb = tmp / "output_opt.glb"
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(skp_script),
+                        "--input",
+                        str(out_glb),
+                        "--output",
+                        str(opt_glb),
+                        "--texture-mode",
+                        "downscale",
+                        "--max-dim",
+                        str(max_dim),
+                    ],
+                    check=True,
+                    timeout=180,
+                )
+                if opt_glb.exists():
+                    out_glb = opt_glb
 
         output_ids = {}
         if out_blend.exists() and job_type == "export_blend":
             output_ids["blend"] = upload_output_blob(upload_url, out_blend)
         elif out_glb.exists():
             output_ids["glb"] = upload_output_blob(upload_url, out_glb)
+        else:
+            raise RuntimeError("Worker selesai namun file output tidak terbentuk.")
         return output_ids
 
 
@@ -165,14 +219,12 @@ def main() -> None:
 
     if args.drain_once:
         processed = 0
-        # Cap at 25 jobs per single GitHub Actions run to stay comfortably inside timeout
         while processed < 25:
             worked = run_once()
             if worked:
                 processed += 1
                 time.sleep(0.5)
                 continue
-            # One short 3s grace re-check in case another customer submitted right as we finished
             time.sleep(3.0)
             if run_once():
                 processed += 1

@@ -14,23 +14,17 @@ def parse_args():
     p.add_argument("--out-blend", required=True)
     p.add_argument("--out-glb", required=True)
     p.add_argument("--input-file", default="")
+    p.add_argument("--texture-mode", choices=["downscale", "original"], default="downscale")
     return p.parse_args(argv)
 
 
 def export_glb_safe(out_glb: str):
-    try:
-        bpy.ops.export_scene.gltf(
-            filepath=out_glb,
-            export_format="GLB",
-            export_draco_mesh_compression_enable=True,
-        )
-    except Exception:
-        # Fallback without Draco if OS-packaged Blender omits libextern_draco
-        bpy.ops.export_scene.gltf(
-            filepath=out_glb,
-            export_format="GLB",
-            export_draco_mesh_compression_enable=False,
-        )
+    # Disable Draco so output GLB loads natively in 100% of browsers & mobile Safari without external WASM decoders
+    bpy.ops.export_scene.gltf(
+        filepath=out_glb,
+        export_format="GLB",
+        export_draco_mesh_compression_enable=False,
+    )
 
 
 def convert_existing_file(input_path: Path, out_glb: str):
@@ -48,7 +42,7 @@ def convert_existing_file(input_path: Path, out_glb: str):
         elif ext == ".stl":
             bpy.ops.wm.stl_import(filepath=str(input_path))
         else:
-            raise RuntimeError(f"Format {ext} belum didukung oleh Blender Linux worker.")
+            raise RuntimeError(f"Format {ext} belum didukung oleh Blender worker.")
 
     export_glb_safe(out_glb)
 
