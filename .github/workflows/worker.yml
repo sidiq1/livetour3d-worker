@@ -21,7 +21,7 @@ jobs:
       - name: Install official Ubuntu Blender package
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends blender
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends blender python3-numpy
           blender --version
 
       - name: Drain queued LiveTour3D jobs

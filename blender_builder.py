@@ -17,6 +17,22 @@ def parse_args():
     return p.parse_args(argv)
 
 
+def export_glb_safe(out_glb: str):
+    try:
+        bpy.ops.export_scene.gltf(
+            filepath=out_glb,
+            export_format="GLB",
+            export_draco_mesh_compression_enable=True,
+        )
+    except Exception:
+        # Fallback without Draco if OS-packaged Blender omits libextern_draco
+        bpy.ops.export_scene.gltf(
+            filepath=out_glb,
+            export_format="GLB",
+            export_draco_mesh_compression_enable=False,
+        )
+
+
 def convert_existing_file(input_path: Path, out_glb: str):
     ext = input_path.suffix.lower()
     if ext == ".blend":
@@ -34,14 +50,10 @@ def convert_existing_file(input_path: Path, out_glb: str):
         else:
             raise RuntimeError(f"Format {ext} belum didukung oleh Blender Linux worker.")
 
-    bpy.ops.export_scene.gltf(
-        filepath=out_glb,
-        export_format="GLB",
-        export_draco_mesh_compression_enable=True,
-    )
+    export_glb_safe(out_glb)
 
 
-def build_from_floorplan(payload_path: str, out_blend: str, out_glb: str):
+def build_from_floorplan(payload_path: str, out_blend: str, out_glb: str, mode: str):
     with open(payload_path, "r", encoding="utf-8") as f:
         data = json.load(f)
     spec = data.get("spec", {})
@@ -71,11 +83,8 @@ def build_from_floorplan(payload_path: str, out_blend: str, out_glb: str):
             box.scale = (w, d, h)
 
     bpy.ops.wm.save_as_mainfile(filepath=out_blend)
-    bpy.ops.export_scene.gltf(
-        filepath=out_glb,
-        export_format="GLB",
-        export_draco_mesh_compression_enable=True,
-    )
+    if mode != "export_blend":
+        export_glb_safe(out_glb)
 
 
 def main():
@@ -83,7 +92,7 @@ def main():
     if args.mode == "convert_upload_to_glb" and args.input_file:
         convert_existing_file(Path(args.input_file), args.out_glb)
     else:
-        build_from_floorplan(args.payload, args.out_blend, args.out_glb)
+        build_from_floorplan(args.payload, args.out_blend, args.out_glb, args.mode)
 
 
 if __name__ == "__main__":
