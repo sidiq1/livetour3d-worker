@@ -74,7 +74,7 @@ def process_job(job: dict, upload_url: str) -> dict:
 
     texture_mode = "original" if payload_obj.get("textureMode") == "original" else "downscale"
     max_dim = int(payload_obj.get("maxTextureDim", 1024) or 1024)
-    max_dim = max(512, min(2048, max_dim))
+    max_dim = max(1024, min(2048, max_dim))
 
     with tempfile.TemporaryDirectory(prefix="lt3d_job_") as tmpdir:
         tmp = Path(tmpdir)

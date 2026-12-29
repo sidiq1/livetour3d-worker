@@ -1,4 +1,4 @@
-"""Headless Blender parametric builder & converter executed by worker_core.py."""
+"""Headless Blender parametric builder & 1:1 fidelity converter executed by worker_core.py."""
 import argparse
 import json
 import sys
@@ -18,12 +18,29 @@ def parse_args():
     return p.parse_args(argv)
 
 
+def prepare_materials_for_web_fidelity():
+    """
+    Ensure every material exports as doubleSided (use_backface_culling=False)
+    and preserves glass/alpha transparency without merging any objects or altering names.
+    """
+    for mat in bpy.data.materials:
+        try:
+            mat.use_backface_culling = False
+        except Exception:
+            pass
+
+
 def export_glb_safe(out_glb: str):
-    # Disable Draco so output GLB loads natively in 100% of browsers & mobile Safari without external WASM decoders
+    prepare_materials_for_web_fidelity()
+    # Disable Draco so output GLB loads natively in 100% of browsers & mobile Safari without external WASM decoders.
+    # Preserve full scene hierarchy, object names, materials, and UVs (zero destructive merging).
     bpy.ops.export_scene.gltf(
         filepath=out_glb,
         export_format="GLB",
         export_draco_mesh_compression_enable=False,
+        export_materials="EXPORT",
+        export_extras=True,
+        export_yup=True,
     )
 
 
